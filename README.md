@@ -2,6 +2,7 @@
 
 A library management REST API built step by step over four lab days with **ASP.NET Core (.NET 10)**, **EF Core + SQLite**, **Clean Architecture** and **CQRS with MediatR**. Members borrow and return books; the business rules (copy availability, loan limits) live in the domain.
 
+- [Build it from scratch (step-by-step guide)](HOWTO-START-AND-BUILD.md)
 - [Quick start](#quick-start)
 - [Architecture](#architecture)
 - [What is in which folder](#what-is-in-which-folder)
