@@ -1,0 +1,73 @@
+@LibraryHub.Api_HostAddress = http://localhost:5090
+
+### Get all authors
+GET {{LibraryHub.Api_HostAddress}}/api/authors
+Accept: application/json
+
+### Get books by author
+GET {{LibraryHub.Api_HostAddress}}/api/authors/1/books
+Accept: application/json
+
+### Get all books
+GET {{LibraryHub.Api_HostAddress}}/api/books
+Accept: application/json
+
+### Get book by id
+GET {{LibraryHub.Api_HostAddress}}/api/books/1
+Accept: application/json
+
+### Create book
+POST {{LibraryHub.Api_HostAddress}}/api/books
+Content-Type: application/json
+
+{
+  "title": "The Silmarillion",
+  "isbn": "9780618391001",
+  "authorId": 1,
+  "totalCopies": 2,
+  "publishedYear": 1977
+}
+
+### Update book
+PUT {{LibraryHub.Api_HostAddress}}/api/books/1
+Content-Type: application/json
+
+{
+  "title": "The Hobbit (Updated)",
+  "isbn": "9780618002210",
+  "authorId": 1,
+  "totalCopies": 3,
+  "publishedYear": 1937
+}
+
+### Delete book
+DELETE {{LibraryHub.Api_HostAddress}}/api/books/1
+
+### Get all members
+GET {{LibraryHub.Api_HostAddress}}/api/members
+Accept: application/json
+
+### Get member loans
+GET {{LibraryHub.Api_HostAddress}}/api/members/1/loans
+Accept: application/json
+
+### Get all loans
+GET {{LibraryHub.Api_HostAddress}}/api/loans
+Accept: application/json
+
+### Borrow book
+POST {{LibraryHub.Api_HostAddress}}/api/loans
+Content-Type: application/json
+
+{
+  "memberId": 1,
+  "bookId": 2
+}
+
+### Return loan
+POST {{LibraryHub.Api_HostAddress}}/api/loans/1/return
+Accept: application/json
+
+### Ping
+GET {{LibraryHub.Api_HostAddress}}/ping
+Accept: text/plain

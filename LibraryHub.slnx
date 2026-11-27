@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/LibraryHub.Api/LibraryHub.Api.csproj" />
+    <Project Path="src/LibraryHub.Application/LibraryHub.Application.csproj" />
+    <Project Path="src/LibraryHub.Domain/LibraryHub.Domain.csproj" />
+    <Project Path="src/LibraryHub.Infrastructure/LibraryHub.Infrastructure.csproj" />
+  </Folder>
+</Solution>
