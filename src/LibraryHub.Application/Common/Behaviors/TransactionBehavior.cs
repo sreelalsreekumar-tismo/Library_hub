@@ -11,7 +11,7 @@ public sealed class TransactionBehavior<TRequest, TResponse>(IUnitOfWork unitOfW
     public async Task<TResponse> Handle(TRequest request, RequestHandlerDelegate<TResponse> next, CancellationToken ct)
     {
         await using var tx = await unitOfWork.BeginTransactionAsync(ct);
-        var response = await next();      // if this throws, tx is disposed without commit => rollback
+        var response = await next(ct);      // if this throws, tx is disposed without commit => rollback
         await unitOfWork.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return response;

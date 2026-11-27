@@ -1,73 +1,155 @@
-@LibraryHub.Api_HostAddress = http://localhost:5090
+@host = http://localhost:5090
+@librarianToken = paste-token-from-login-here
+@memberToken = paste-token-from-login-here
 
-### Get all authors
-GET {{LibraryHub.Api_HostAddress}}/api/authors
-Accept: application/json
+### ---------- Auth (anonymous) ----------
 
-### Get books by author
-GET {{LibraryHub.Api_HostAddress}}/api/authors/1/books
-Accept: application/json
-
-### Get all books
-GET {{LibraryHub.Api_HostAddress}}/api/books
-Accept: application/json
-
-### Get book by id
-GET {{LibraryHub.Api_HostAddress}}/api/books/1
-Accept: application/json
-
-### Create book
-POST {{LibraryHub.Api_HostAddress}}/api/books
+### Login as librarian (demo account). Copy "token" into @librarianToken above.
+POST {{host}}/api/auth/login
 Content-Type: application/json
 
-{
-  "title": "The Silmarillion",
-  "isbn": "9780618391001",
-  "authorId": 1,
-  "totalCopies": 2,
-  "publishedYear": 1977
-}
+{ "email": "librarian@libraryhub.local", "password": "Librarian@123" }
 
-### Update book
-PUT {{LibraryHub.Api_HostAddress}}/api/books/1
+### Login as member1 (demo account). Copy "token" into @memberToken above.
+POST {{host}}/api/auth/login
 Content-Type: application/json
 
-{
-  "title": "The Hobbit (Updated)",
-  "isbn": "9780618002210",
-  "authorId": 1,
-  "totalCopies": 3,
-  "publishedYear": 1937
-}
+{ "email": "member1@libraryhub.local", "password": "Member@123" }
 
-### Delete book
-DELETE {{LibraryHub.Api_HostAddress}}/api/books/1
-
-### Get all members
-GET {{LibraryHub.Api_HostAddress}}/api/members
-Accept: application/json
-
-### Get member loans
-GET {{LibraryHub.Api_HostAddress}}/api/members/1/loans
-Accept: application/json
-
-### Get all loans
-GET {{LibraryHub.Api_HostAddress}}/api/loans
-Accept: application/json
-
-### Borrow book
-POST {{LibraryHub.Api_HostAddress}}/api/loans
+### Wrong password -> 401 (same message as an unknown email)
+POST {{host}}/api/auth/login
 Content-Type: application/json
 
-{
-  "memberId": 1,
-  "bookId": 2
-}
+{ "email": "member1@libraryhub.local", "password": "wrong" }
 
-### Return loan
-POST {{LibraryHub.Api_HostAddress}}/api/loans/1/return
-Accept: application/json
+### Register a new account (always Member + Standard) -> 201, duplicate -> 409
+POST {{host}}/api/auth/register
+Content-Type: application/json
 
-### Ping
-GET {{LibraryHub.Api_HostAddress}}/ping
-Accept: text/plain
+{ "name": "New Person", "email": "new.person@example.com", "password": "Password1" }
+
+### ---------- Books ----------
+
+### No token -> 401
+GET {{host}}/api/books
+
+### List: sort allow-list (title, -title, year, -year), paging
+GET {{host}}/api/books?sort=-year&page=1&pageSize=2
+Authorization: Bearer {{memberToken}}
+
+### Unknown sort value falls back to id order (no crash)
+GET {{host}}/api/books?sort=dropTable
+Authorization: Bearer {{memberToken}}
+
+### pageSize 500 -> 400
+GET {{host}}/api/books?pageSize=500
+Authorization: Bearer {{memberToken}}
+
+### Get by id / 404 / catalogue (fake upstream, retried on 503)
+GET {{host}}/api/books/1
+Authorization: Bearer {{memberToken}}
+
+###
+GET {{host}}/api/books/9999
+Authorization: Bearer {{memberToken}}
+
+###
+GET {{host}}/api/books/1/catalog
+Authorization: Bearer {{memberToken}}
+
+### Create book as member -> 403
+POST {{host}}/api/books
+Content-Type: application/json
+Authorization: Bearer {{memberToken}}
+
+{ "title": "Scenario Book", "isbn": "9780000000031", "authorId": 1, "publishedYear": 2001, "totalCopies": 1 }
+
+### Create book as librarian -> 201 + Location
+POST {{host}}/api/books
+Content-Type: application/json
+Authorization: Bearer {{librarianToken}}
+
+{ "title": "Scenario Book", "isbn": "9780000000031", "authorId": 1, "publishedYear": 2001, "totalCopies": 1 }
+
+### Empty title + bad ISBN -> 400 with errors for both
+POST {{host}}/api/books
+Content-Type: application/json
+Authorization: Bearer {{librarianToken}}
+
+{ "title": "", "isbn": "123", "authorId": 1, "publishedYear": 2001, "totalCopies": 1 }
+
+### Update / delete (librarian only)
+PUT {{host}}/api/books/7
+Content-Type: application/json
+Authorization: Bearer {{librarianToken}}
+
+{ "title": "Scenario Book (2nd ed.)", "authorId": 1, "publishedYear": 2001, "totalCopies": 2 }
+
+###
+DELETE {{host}}/api/books/7
+Authorization: Bearer {{librarianToken}}
+
+### ---------- Authors ----------
+
+GET {{host}}/api/authors
+Authorization: Bearer {{memberToken}}
+
+###
+GET {{host}}/api/authors/1
+Authorization: Bearer {{memberToken}}
+
+###
+GET {{host}}/api/authors/1/books
+Authorization: Bearer {{memberToken}}
+
+### ---------- Members ----------
+
+### Librarian only (member -> 403)
+GET {{host}}/api/members
+Authorization: Bearer {{librarianToken}}
+
+### Own loans (a member asking for someone else's -> 403)
+GET {{host}}/api/members/3/loans
+Authorization: Bearer {{memberToken}}
+
+### ---------- Loans ----------
+# Scenario (use ids from your database): borrow -> borrow again (400) -> return (200) -> return again (409)
+
+### Borrow for yourself (memberId must be YOUR id; "days" optional, 1-30)
+POST {{host}}/api/loans
+Content-Type: application/json
+Authorization: Bearer {{memberToken}}
+
+{ "bookId": 1, "memberId": 3 }
+
+### days 45 -> 400
+POST {{host}}/api/loans
+Content-Type: application/json
+Authorization: Bearer {{memberToken}}
+
+{ "bookId": 2, "memberId": 3, "days": 45 }
+
+### Filters: by member and/or overdue
+GET {{host}}/api/loans?memberId=3&overdueOnly=false
+Authorization: Bearer {{memberToken}}
+
+###
+GET {{host}}/api/loans/1
+Authorization: Bearer {{memberToken}}
+
+### Return (owner or librarian); second time -> 409
+POST {{host}}/api/loans/1/return
+Authorization: Bearer {{memberToken}}
+
+### ---------- Misc ----------
+GET {{host}}/ping
+
+###
+GET {{host}}/health/live
+
+###
+GET {{host}}/health/ready
+
+###
+GET {{host}}/api/settings
+Authorization: Bearer {{memberToken}}

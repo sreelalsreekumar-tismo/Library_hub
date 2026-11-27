@@ -13,7 +13,7 @@ public sealed class LoggingBehavior<TRequest, TResponse>(ILogger<LoggingBehavior
         var name = typeof(TRequest).Name;
         logger.LogInformation("Handling {RequestName}", name);
         var sw = Stopwatch.StartNew();
-        var response = await next();
+        var response = await next(ct);
         logger.LogInformation("Handled {RequestName} in {ElapsedMs} ms", name, sw.ElapsedMilliseconds);
         return response;
     }

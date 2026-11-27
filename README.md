@@ -10,6 +10,7 @@ A library management REST API built step by step over four lab days with **ASP.N
 - [Day by day](#day-by-day)
 - [How to explore the project](#how-to-explore-the-project)
 - [Configuration](#configuration)
+- [Security: login, roles, ownership](#security-login-roles-ownership)
 - [Known gaps](#known-gaps)
 
 ## Quick start
@@ -26,22 +27,37 @@ dotnet run --project src/LibraryHub.Api --launch-profile http
 - OpenAPI document: http://localhost:5090/openapi/v1.json
 - Health: http://localhost:5090/health/live and http://localhost:5090/health/ready
 
-In **Development** the app applies the EF Core migration on startup and seeds 3 authors and 6 books into `libraryhub.db` (created next to the Api project, git-ignored). Members are not seeded: create one first.
+In **Development** the app applies the EF Core migrations on startup and seeds 3 authors, 6 books and three demo accounts into `libraryhub.db` (created next to the Api project, git-ignored).
+
+Every endpoint except login, register, `/ping`, `/health/*` and the docs needs a **JWT**. Demo accounts (development only):
+
+| Email | Password | Role |
+|---|---|---|
+| `librarian@libraryhub.local` | `Librarian@123` | Librarian |
+| `member1@libraryhub.local` | `Member@123` | Member (Standard) |
+| `member2@libraryhub.local` | `Member@123` | Member (Premium) |
 
 Try it:
 
 ```bash
-# create a member
-curl -X POST http://localhost:5090/api/members -H "Content-Type: application/json" \
-  -d '{"name":"Ann","email":"ann@example.com","membership":"Standard"}'
+# log in as member1 and keep the token (JSON field "token")
+curl -X POST http://localhost:5090/api/auth/login -H "Content-Type: application/json" \
+  -d '{"email":"member1@libraryhub.local","password":"Member@123"}'
 
-# borrow book 1 for member 1 (default 14 days; "days" must be 1-30)
+TOKEN=<paste the token here>
+
+# list books, newest first
+curl "http://localhost:5090/api/books?sort=-year&pageSize=3" -H "Authorization: Bearer $TOKEN"
+
+# borrow book 1 for yourself (members can only borrow for their own id; default 14 days, "days" 1-30)
 curl -X POST http://localhost:5090/api/loans -H "Content-Type: application/json" \
-  -d '{"bookId":1,"memberId":1}'
+  -H "Authorization: Bearer $TOKEN" -d '{"bookId":1,"memberId":<your member id>}'
 
 # return the loan
-curl -X POST http://localhost:5090/api/loans/1/return
+curl -X POST http://localhost:5090/api/loans/1/return -H "Authorization: Bearer $TOKEN"
 ```
+
+`src/LibraryHub.Api/LibraryHub.Api.http` contains a ready-made request for every endpoint (VS Code REST Client).
 
 ## Architecture
 
@@ -93,22 +109,24 @@ LibraryHub/
 | Path | What it does |
 |---|---|
 | `Entities/Book.cs` | `Lend(member, nowUtc, days)` enforces: a copy is available, the member is under their limit, the member does not already hold this book. `Update(...)` edits a book. `AvailableCopies` is calculated, not stored |
-| `Entities/Member.cs` | Standard = max 3 active loans, Premium = max 5 (`CanBorrowMore`) |
+| `Entities/Member.cs` | Standard = max 3 active loans, Premium = max 5 (`CanBorrowMore`). Also holds `PasswordHash` and `Role` (login data) |
 | `Entities/Loan.cs` | Due date = borrow date + days; `Return()` records return time and fee |
 | `Entities/Author.cs` | Name required, max 150 |
 | `Enums/` | `MembershipType` (Standard/Premium), `LibraryRole` |
 | `Exceptions/LibraryRuleException.cs` | Thrown when a business rule is broken, becomes HTTP 400 |
 
-Entities have private setters and validating constructors, so they cannot be put into an invalid state from outside.
+Entities have private setters, validating constructors and read-only `Loans` collections (a private list behind `IReadOnlyCollection`), so they cannot be put into an invalid state from outside.
 
 ### `src/LibraryHub.Application/`: the use cases
 | Path | What it does |
 |---|---|
-| `Features/<Area>/<UseCase>/` | One folder per use case with the request record, the handler and (if needed) the validator. Areas: `Books`, `Members`, `Loans`, `Authors` |
+| `Features/<Area>/<UseCase>/` | One folder per use case with the request record, the handler and (if needed) the validator. Areas: `Books`, `Members`, `Loans`, `Authors`, `Auth` (Login, Register) |
+| `Common/LateFees/` | `ILateFeePolicy` with `StandardLateFeePolicy` (1.00/day) and `PremiumLateFeePolicy` (0.50/day), registered as keyed singletons |
 | `Common/Behaviors/` | MediatR pipeline: `LoggingBehavior`, `ValidationBehavior`, `TransactionBehavior`, and the `ITransactionalCommand` marker |
 | `Common/Exceptions/` | `NotFoundException` (404), `ConflictException` (409), `UnauthorizedException` (401) |
 | `Abstractions/Persistence/` | `IRepository<T>`, `IBookRepository`, `IMemberRepository`, `ILoanRepository`, `IUnitOfWork`, `ITransaction` |
 | `Abstractions/IBookCatalogClient.cs` | Contract for the external book catalogue |
+| `Abstractions/IAuthServices.cs` | `IPasswordHasher` and `ITokenGenerator` contracts (implemented in Infrastructure) |
 | `Dtos/Responses.cs` | `BookDto`, `LoanDto`, `MemberDto`, `AuthorDto`, `PagedResponse<T>` |
 | `Mappings/EntityMappings.cs` | Entity to DTO mapping (entities never leave the API) |
 | `DependencyInjection.cs` | `AddApplication()`: registers MediatR, the behaviors (in order) and all validators |
@@ -118,17 +136,20 @@ Entities have private setters and validating constructors, so they cannot be put
 |---|---|
 | `Persistence/LibraryDbContext.cs` | EF Core context; also implements `IUnitOfWork` (save + transactions) |
 | `Persistence/Configurations/` | One Fluent API configuration per entity: max lengths, unique indexes (ISBN, email), enum stored as text, delete behaviours |
-| `Persistence/Migrations/` | `InitialCreate`: the database schema as code |
+| `Persistence/Migrations/` | `InitialCreate` (schema) and `AddAuthentication` (adds `PasswordHash` and `Role`, with `Role` defaulting to `Member` for existing rows) |
 | `Persistence/Repositories/` | EF implementations of the repository interfaces |
-| `Persistence/LibraryDbContextSeeder.cs` | Seeds 3 authors and 6 books when the database is empty |
+| `Persistence/LibraryDbContextSeeder.cs` | Seeds 3 authors and 6 books when empty, plus the three demo accounts |
 | `Catalog/BookCatalogClient.cs` | Typed `HttpClient` that returns `null` on 404 |
+| `Authentication/` | `JwtOptions` (validated at startup), `JwtTokenGenerator` (claims sub, email, name, role), `PasswordHasher` (ASP.NET Identity PBKDF2) |
 | `Extensions/InfrastructureServiceCollectionExtensions.cs` | `AddInfrastructure()`: DbContext (scoped), repositories, unit of work |
 
 ### `src/LibraryHub.Api/`: the HTTP layer
 | Path | What it does |
 |---|---|
 | `Program.cs` | Composition root: services, middleware order, endpoints, health checks, fake catalogue endpoint |
-| `Controllers/` | `Books`, `Authors`, `Members`, `Loans`. Thin: they only call `sender.Send(...)`; no business logic and no try/catch |
+| `Controllers/` | `Auth`, `Books`, `Authors`, `Members`, `Loans`. Thin: they only call `sender.Send(...)`; no business logic and no try/catch |
+| `Authorization/Authorization.cs` | Policies (`LibrarianOnly`, `OwnerOrLibrarian`), `LoanAuthorizationHandler` (owner or librarian), helpers to read the current member id |
+| `Extensions/AuthExtensions.cs` | JWT bearer setup, fallback policy (secure by default) and policies |
 | `ExceptionHandling/GlobalExceptionHandler.cs` | The one place that converts exceptions into ProblemDetails responses |
 | `Middleware/` | `CorrelationIdMiddleware` (`X-Correlation-Id`), `RequestTimingMiddleware` (`X-Elapsed-Ms`) |
 | `Filters/ActionTimingFilter.cs` | Logs how long each controller action took |
@@ -164,7 +185,7 @@ If anything throws, `GlobalExceptionHandler` maps it:
 |---|---|---|
 | `ValidationException` | 400 + `errors` dictionary | empty title, ISBN not 13 digits, ISBN already exists, days = 45 |
 | `LibraryRuleException` | 400 "Business rule violated" | no copies left, member at loan limit, already has the book |
-| `UnauthorizedException` | 401 | (reserved for login, not used yet) |
+| `UnauthorizedException` | 401 | wrong email or password at login (same message for both) |
 | `NotFoundException` | 404 | unknown book/loan/member id |
 | `ConflictException` | 409 | loan already returned, member email exists, deleting a book that is on loan |
 | anything else | 500, generic message | the real exception is logged, never sent to the client |
@@ -173,24 +194,27 @@ Every error is a ProblemDetails JSON with a `traceId`.
 
 ## API endpoints
 
-| Method | Route | Result |
-|---|---|---|
-| GET | `/api/books?search=&authorId=&availableOnly=&page=&pageSize=` | paged list (pageSize 1-50) |
-| GET | `/api/books/{id}` | 200 / 404 |
-| GET | `/api/books/{id}/catalog` | publisher and pages from the external catalogue (fake upstream by default) |
-| POST | `/api/books` | 201 + Location / 400 / 404 (author) |
-| PUT | `/api/books/{id}` | 200 / 400 / 404 |
-| DELETE | `/api/books/{id}` | 204 / 404 / 409 (active loans) |
-| GET | `/api/authors`, `/api/authors/{id}/books` | 200 |
-| GET / POST | `/api/members` | list / create (201, 409 duplicate email) |
-| GET | `/api/members/{id}/loans` | active loans of a member |
-| GET | `/api/loans/{id}` | 200 / 404 |
-| POST | `/api/loans` body `{bookId, memberId, days?}` | 201 / 400 / 404 |
-| POST | `/api/loans/{id}/return` | 200 / 404 / 409 |
-| GET | `/api/loans/member/{memberId}/active` | active loans |
-| GET | `/api/settings`, `/ping` | settings echo, `pong` |
-| GET | `/health/live`, `/health/ready` | liveness / readiness (database check) |
-| GET | `/fake-catalog/books/{isbn}` | fake upstream: returns 503 on every second call to demonstrate retries |
+"Who" = who may call it. Anything without "anonymous" needs `Authorization: Bearer <token>`.
+
+| Method | Route | Who | Result |
+|---|---|---|---|
+| POST | `/api/auth/login` `{email, password}` | anonymous | 200 token / 400 / 401 (same message for wrong password and unknown email) |
+| POST | `/api/auth/register` `{name, email, password}` | anonymous | 201 (always Member + Standard) / 400 / 409 |
+| GET | `/api/books?search=&authorId=&availableOnly=&sort=&page=&pageSize=` | logged in | paged list. `sort` = `title`, `-title`, `year`, `-year` (anything else sorts by id); pageSize 1-50 |
+| GET | `/api/books/{id}` | logged in | 200 / 404 |
+| GET | `/api/books/{id}/catalog` | logged in | publisher and pages from the external catalogue (fake upstream by default) |
+| POST / PUT / DELETE | `/api/books`, `/api/books/{id}` | **Librarian** | 201 + Location / 200 / 204; 400, 403, 404, 409 (active loans) |
+| GET | `/api/authors`, `/api/authors/{id}`, `/api/authors/{id}/books` | logged in | 200 / 404 |
+| GET / POST | `/api/members` | **Librarian** | list / create (201, 409 duplicate email) |
+| GET | `/api/members/{id}/loans` | own id or Librarian | active loans / 403 |
+| GET | `/api/loans?memberId=&overdueOnly=` | logged in (members see only their own) | 200 / 403 |
+| GET | `/api/loans/{id}` | owner or Librarian | 200 / 403 / 404 |
+| POST | `/api/loans` `{bookId, memberId, days?}` | own id or Librarian | 201 / 400 / 403 / 404 |
+| POST | `/api/loans/{id}/return` | owner or Librarian | 200 / 403 / 404 / 409 |
+| GET | `/api/loans/member/{memberId}/active` | own id or Librarian | active loans / 403 |
+| GET | `/api/settings` | logged in | settings echo |
+| GET | `/ping`, `/health/live`, `/health/ready` | anonymous | `pong`; liveness; readiness (database check) |
+| GET | `/fake-catalog/books/{isbn}` | anonymous | fake upstream: returns 503 on every second call to demonstrate retries |
 
 ## Day by day
 
@@ -200,7 +224,8 @@ Every error is a ProblemDetails JSON with a `traceId`.
 - **Dependency injection** with deliberate lifetimes (singleton `TimeProvider`; scoped for per-request things).
 - **Middleware**: `RequestTimingMiddleware` adds `X-Elapsed-Ms` (set in `OnStarting`, because headers can't change after the body starts); `/ping`.
 - **Serilog** to console and a rolling file, using message templates for structured logs.
-- *Replaced later:* the in-memory store, `LoanService` and keyed late-fee policies were superseded by Day 3 and 4.
+- **Keyed late-fee policies** (`ILateFeePolicy`: standard 1.00/day, premium 0.50/day), chosen by the member's membership when a loan is returned.
+- *Replaced later:* the in-memory store and the Day 1 `LoanService` were superseded by Day 3 and 4 (the policies were kept).
 
 ### Day 2: A proper Web API
 - **Controllers** with attribute routing and `[ApiController]` (automatic 400s for bad input).
@@ -208,23 +233,25 @@ Every error is a ProblemDetails JSON with a `traceId`.
 - **ProblemDetails** errors with a `traceId` (first via a middleware, replaced on Day 4).
 - **OpenAPI + Scalar** docs; enums serialized as strings.
 - **Correlation id** middleware first in the pipeline, plus a global **action filter** that logs action timings.
-- Paging, filtering and an allow-listed sort.
+- Paging, filtering and an **allow-listed sort** (`title`, `-title`, `year`, `-year`); `GET /api/loans?memberId=&overdueOnly=`; `GET /api/authors/{id}`.
 
 ### Day 3: EF Core + Clean Architecture
 - Split into four projects with inward dependencies.
-- **Rich domain model**: rules moved into entities (`Book.Lend`, loan limits), private setters.
+- **Rich domain model**: rules moved into entities (`Book.Lend`, loan limits), private setters, read-only `Loans` collections.
 - **EF Core + SQLite**: DbContext, per-entity configurations, unique indexes on ISBN and email, delete behaviours, migration `InitialCreate`, seeding, auto-migrate in Development.
 - **Repositories + unit of work** so Application depends on interfaces only; `IUnitOfWork` resolves to the same scoped DbContext.
-- *Not included in this project:* JWT login and role/ownership authorization (Day 3 R7/R8).
+- **JWT authentication** (R7): `PasswordHash` + `Role` on `Member`, migration `AddAuthentication`, password hasher, token generator, register + login, validated bearer tokens.
+- **Authorization** (R8): secure-by-default fallback policy, `LibrarianOnly` policy, and an "owner or librarian" resource check for loans (see [Security](#security-login-roles-ownership)).
 
 ### Day 4: CQRS with MediatR
 - **Commands and queries**, one folder per use case; the old `*Service` classes were deleted.
 - **Pipeline behaviors** in this order: Logging -> Validation -> Transaction (validation runs before any transaction is opened).
 - **FluentValidation** validators for input rules. Business rules stay in the domain.
-- **`GlobalExceptionHandler`** replaces the try/catch middleware (table above).
+- **`GlobalExceptionHandler`** replaces the try/catch middleware (table above); the 500 response is generic and the real exception is only logged.
 - **Health checks**: `live` (process is up) and `ready` (database reachable).
 - **MediatR is pinned to 12.5.0** (last Apache-2.0 version; v13+ needs a commercial licence). See the comment in `Directory.Packages.props`.
 - **Stretch**: typed `HttpClient` for a book catalogue with the standard resilience handler (2 retries, 2 s attempt timeout, 10 s total) and a fake upstream that fails every second call.
+- **Login** command (`LoginCommand` + `LoginCommandValidator`) and a `Register` command; `UnauthorizedException` -> 401.
 - Security: patched versions of vulnerable transitive packages are pinned centrally.
 
 ## How to explore the project
@@ -267,7 +294,20 @@ dotnet ef database update          -p src/LibraryHub.Infrastructure -s src/Libra
 ```
 Deleting `src/LibraryHub.Api/libraryhub.db` and restarting in Development recreates and reseeds it.
 
+## Security: login, roles, ownership
+
+How it works:
+
+1. `POST /api/auth/login` checks the password hash (ASP.NET Identity PBKDF2) and returns a signed **JWT** (HS256) with the claims `sub` (member id), `email`, `name` and `role`. A wrong password and an unknown email give the **same** 401 message, so nobody can discover which emails exist.
+2. The API validates **issuer, audience, signing key and lifetime** on every request (`Api/Extensions/AuthExtensions.cs`). `MapInboundClaims = false`, so `sub` and `role` keep their names.
+3. **Secure by default**: a fallback policy requires a logged-in user for every endpoint. Only login, register, `/ping`, `/health/*`, the OpenAPI/Scalar docs and the fake catalogue are marked anonymous.
+4. **Roles**: `LibrarianOnly` protects creating/updating/deleting books and listing/creating members.
+5. **Ownership** ("members only touch their own loans"): a role cannot express this because it depends on data. The controller loads the loan, then asks `IAuthorizationService` with the `OwnerOrLibrarian` policy; `LoanAuthorizationHandler` succeeds when the user is a Librarian or `sub` equals the loan's member id. Failing returns **403**; no/invalid token returns **401**.
+6. Pipeline order matters: `UseAuthentication()` before `UseAuthorization()`, both before the endpoints.
+
+Configuration (`Jwt` section): `Issuer`, `Audience`, `ExpiryMinutes` and `SigningKey` (at least 32 characters, validated at startup). The committed `appsettings.Development.json` contains a **development-only** key so the project runs out of the box. For anything real, supply your own key through user secrets or the environment variable `Jwt__SigningKey`, and do not use the seeded demo passwords.
+
 ## Known gaps
-- No authentication or authorization (no login, no roles, endpoints are open). `UnauthorizedException` and its 401 mapping are ready but unused.
+- The seeded demo accounts and the development signing key are for local use only.
 - The fake catalogue URL points at `localhost:5090`; change `BookCatalog:BaseUrl` if you run on another port.
-- No automated tests yet (ideas: validator tests with `FakeTimeProvider`, a `WebApplicationFactory` test).
+- No automated tests, no refresh tokens and no password reset.

@@ -51,7 +51,7 @@ public class BookRepository : Repository<Book>, IBookRepository
                 b.Title,
                 b.Isbn,
                 b.AuthorId,
-                b.Author.Name,
+                b.Author!.Name,
                 b.PublishedYear,
                 b.TotalCopies,
                 b.AvailableCopies))

@@ -13,8 +13,10 @@ public class Book
     public int AuthorId { get; private set; }
     public Author? Author { get; private set; }
     public int TotalCopies { get; private set; }
-    public ICollection<Loan> Loans { get; private set; } = new List<Loan>();
-    public int AvailableCopies => TotalCopies - Loans.Count(l => l.ReturnedAtUtc == null);
+    // DAY 3 - private list + read-only view (see Member).
+    private readonly List<Loan> _loans = new();
+    public IReadOnlyCollection<Loan> Loans => _loans.AsReadOnly();
+    public int AvailableCopies => TotalCopies - _loans.Count(l => l.ReturnedAtUtc == null);
 
     private Book() { }
     public Book(string title, string isbn, int publishedYear, int authorId, int totalCopies)
@@ -33,7 +35,7 @@ public class Book
     public void Update(string title, int authorId, int publishedYear, int totalCopies)
     {
         if (string.IsNullOrWhiteSpace(title)) throw new ArgumentException("Title required.");
-        var active = Loans.Count(l => l.ReturnedAtUtc == null);
+        var active = _loans.Count(l => l.ReturnedAtUtc == null);
         if (totalCopies < active)
             throw new LibraryRuleException($"Cannot reduce copies below the {active} currently on loan.");
         Title = title.Trim();
@@ -50,7 +52,7 @@ public class Book
         if (!member.CanBorrowMore) throw new LibraryRuleException("Member at loan limit.");
         if (member.HasActiveLoanFor(Id)) throw new LibraryRuleException("Member already has this book.");
         var loan = new Loan(Id, member.Id, nowUtc, loanDays);
-        Loans.Add(loan);
+        _loans.Add(loan);
         member.AddLoan(loan);
         return loan;
     }

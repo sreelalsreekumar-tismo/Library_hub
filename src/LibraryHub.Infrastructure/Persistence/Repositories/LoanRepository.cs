@@ -15,7 +15,7 @@ public class LoanRepository : Repository<Loan>, ILoanRepository
     {
         return await DbSet
             .Include(l => l.Book)
-                .ThenInclude(b => b.Author)
+                .ThenInclude(b => b!.Author)
             .Include(l => l.Member)
             .FirstOrDefaultAsync(l => l.Id == id, cancellationToken);
     }
@@ -24,9 +24,20 @@ public class LoanRepository : Repository<Loan>, ILoanRepository
     {
         return await DbSet
             .Include(l => l.Book)
-                .ThenInclude(b => b.Author)
+                .ThenInclude(b => b!.Author)
             .Where(l => l.MemberId == memberId && l.ReturnedAtUtc == null)
             .ToListAsync(cancellationToken);
+    }
+
+    public async Task<List<Loan>> SearchAsync(int? memberId, bool overdueOnly, DateTime nowUtc, CancellationToken cancellationToken = default)
+    {
+        var query = DbSet.AsNoTracking()
+            .Include(l => l.Book).ThenInclude(b => b!.Author)
+            .Include(l => l.Member)
+            .AsQueryable();
+        if (memberId.HasValue) query = query.Where(l => l.MemberId == memberId.Value);
+        if (overdueOnly) query = query.Where(l => l.ReturnedAtUtc == null && l.DueAtUtc < nowUtc);
+        return await query.OrderBy(l => l.Id).ToListAsync(cancellationToken);
     }
 
     public async Task<bool> HasActiveLoanForBookAsync(int memberId, int bookId, CancellationToken cancellationToken = default)

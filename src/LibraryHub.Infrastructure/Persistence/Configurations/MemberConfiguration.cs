@@ -22,6 +22,10 @@ public class MemberConfiguration : IEntityTypeConfiguration<Member>
         // DAY 3 - stored as text ("Premium") so the DB is readable and re-ordering the enum does not corrupt data.
         builder.Property(m => m.Membership).HasConversion<string>();
 
+        // DAY 3 (R7) - Role stored as text; PasswordHash is required (never plain text).
+        builder.Property(m => m.Role).HasConversion<string>().HasMaxLength(20);
+        builder.Property(m => m.PasswordHash).IsRequired().HasMaxLength(500);
+
         builder.Ignore(m => m.ActiveLoanCount);
         builder.Ignore(m => m.CanBorrowMore);
 

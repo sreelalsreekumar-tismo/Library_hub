@@ -1,7 +1,7 @@
 # Day 3 – EF Core, Clean Architecture (and JWT) (study notes)
 
 > These are **reference answers for studying**. Rewrite them in your own words before submitting.
-> **Note:** the JWT/authorization parts (R7, R8) are **not implemented in this project**. Answers about 401/403 are conceptual.
+> **Note:** JWT login (R7) and authorization (R8) ARE implemented in this project: see `Api/Extensions/AuthExtensions.cs`, `Api/Authorization/Authorization.cs`, `Infrastructure/Authentication/` and the `AddAuthentication` migration.
 
 ## What we built and why
 | Piece | Why |
@@ -12,6 +12,7 @@
 | Migrations + seeding | Schema as code; seed only when the DB is empty; `MigrateAsync()` in Development |
 | Repositories + `IUnitOfWork` | Application talks to interfaces, not EF. Repositories change tracked state, the unit of work saves once |
 | `AddInfrastructure()` | DbContext scoped; `IUnitOfWork` must resolve to the **same** context instance |
+| `PasswordHash` + `Role` on `Member`, JWT login, `LibrarianOnly` policy, `OwnerOrLibrarian` resource check | Authentication (who are you?) and authorization (what may you do?); secure by default with a fallback policy |
 
 Key rule chain: `Api → Application → Domain`, `Infrastructure → Application`.
 
@@ -31,11 +32,11 @@ Check your generated migration (`Persistence/Migrations/..._InitialCreate.cs`). 
 **5. How often is `SaveChangesAsync` called in `BorrowAsync`, and why does it matter?**
 Ideally **once per use case**. One call = one database transaction, so if something fails halfway, nothing is saved. Several calls could leave half-finished data. (In Day 4 the `TransactionBehavior` also wraps the command in an explicit transaction.)
 
-**6. What default did EF generate for the new `Role` column?** *(not implemented here)*
-For a new non-nullable string column on a table with existing rows EF usually generates `defaultValue: ""`, which is not a valid role. You should change it to a real default such as `"Member"` so existing rows stay valid.
+**6. What default did EF generate for the new `Role` column?**
+In `AddAuthentication` EF generated `defaultValue: ""` for `Role` (a non-nullable string). That is not a valid `LibraryRole`, so existing members would have an invalid role. I changed it to `defaultValue: "Member"` so existing rows stay valid (see the comment in the migration).
 
-**7. 401 vs 403?** *(conceptual – no auth in this project)*
-401 Unauthorized = "I don't know who you are" (no/invalid token), e.g. `GET /api/books` without a token. 403 Forbidden = "I know who you are, but you may not do this", e.g. a Member calling `POST /api/books`.
+**7. 401 vs 403?**
+401 = "I do not know who you are" (no or invalid token), e.g. `GET /api/books` without a token, or a wrong password at login. 403 = "I know who you are, but you may not do this", e.g. member1 calling `POST /api/books`, or member2 reading member1's loan.
 
 **8. Why can't "members may only return their own loans" be a role/policy alone?**
 A role says *what kind of user* you are, but this rule depends on the **data** (does `loan.MemberId` equal the caller's id?). So it needs resource-based authorization (`IAuthorizationService` with a handler/requirement that receives the loan).

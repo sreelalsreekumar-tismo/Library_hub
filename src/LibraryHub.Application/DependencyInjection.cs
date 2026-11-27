@@ -1,5 +1,6 @@
 using FluentValidation;
 using LibraryHub.Application.Common.Behaviors;
+using LibraryHub.Application.Common.LateFees;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace LibraryHub.Application;
@@ -18,6 +19,9 @@ public static class DependencyInjection
             cfg.AddOpenBehavior(typeof(ValidationBehavior<,>));
             cfg.AddOpenBehavior(typeof(TransactionBehavior<,>));
         });
+        // DAY 1 - keyed singletons: two implementations of ILateFeePolicy chosen by key.
+        services.AddKeyedSingleton<ILateFeePolicy, StandardLateFeePolicy>(LateFeePolicyKeys.Standard);
+        services.AddKeyedSingleton<ILateFeePolicy, PremiumLateFeePolicy>(LateFeePolicyKeys.Premium);
         services.AddValidatorsFromAssembly(typeof(DependencyInjection).Assembly);
         return services;
     }

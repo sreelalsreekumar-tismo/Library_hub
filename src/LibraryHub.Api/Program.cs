@@ -45,6 +45,7 @@ builder.Services.AddApplication();
 builder.Services.AddErrorHandling();
 builder.Services.AddLibraryHealthChecks();
 builder.Services.AddBookCatalog(builder.Configuration);
+builder.Services.AddLibraryAuth();    // DAY 3 (R7/R8) - JWT bearer authentication + authorization policies
 
 var app = builder.Build();
 
@@ -55,6 +56,9 @@ app.UseCorrelationId();              // 1. first — sets TraceIdentifier + Seri
 app.UseSerilogRequestLogging();      // 2. logs request with correlation id
 app.UseExceptionHandler();           // 3. GlobalExceptionHandler -> ProblemDetails
 app.UseRequestTiming();              // 4. measures elapsed time
+// DAY 3 (R7) - Authentication (who are you?) MUST come before Authorization (what may you do?), and both before the endpoints.
+app.UseAuthentication();
+app.UseAuthorization();
 
 // DAY 2/3 - Development only: apply EF migrations automatically (Day 3, creates + seeds the SQLite file) and expose OpenAPI + Scalar UI (Day 2).
 // Not done in Production because schema changes there should be a deliberate deployment step.
@@ -64,12 +68,12 @@ if (app.Environment.IsDevelopment())
     var db = scope.ServiceProvider.GetRequiredService<LibraryDbContext>();
     await db.Database.MigrateAsync();
 
-    app.MapOpenApi();
-    app.MapScalarApiReference();
+    app.MapOpenApi().AllowAnonymous();
+    app.MapScalarApiReference().AllowAnonymous();
 }
 
 // DAY 1 - simple endpoints kept from Day 1: /ping (liveness check by hand) and /api/settings (proves the Options binding + env var override).
-app.MapGet("/ping", () => "pong");
+app.MapGet("/ping", () => "pong").AllowAnonymous();
 
 app.MapGet("/api/settings", (IOptions<LibrarySettings> opts, IHostEnvironment env) =>
     new { opts.Value.AppName, opts.Value.LoanPeriodDays, Environment = env.EnvironmentName });

@@ -8,8 +8,8 @@
 - [x] GET /api/books/9999 → 404 ProblemDetails with `traceId`.
 - [x] Borrowing a book with 0 available copies → 400 "Business rule violated".
 - [x] POST /api/loans with `days: 45` → 400; without days → 201, due in 14 days.
-- [ ] Login with a wrong password → 401 – **skipped: Day 3 authentication is not in this project.** `UnauthorizedException` and its 401 mapping exist in `GlobalExceptionHandler`.
-- [x] Unexpected exception → 500 with generic detail (mapping in `GlobalExceptionHandler`; not triggered in a live run).
+- [x] Login with a wrong password → 401 ProblemDetails, same message as for an unknown email (verified against the running API).
+- [x] Unexpected exception → 500 with generic detail (mapping in `GlobalExceptionHandler`).
 - [x] Console shows `Handling BorrowBookCommand` / `Handled BorrowBookCommand in N ms`.
 - [x] GET /health/live and /health/ready → Healthy, no token.
 

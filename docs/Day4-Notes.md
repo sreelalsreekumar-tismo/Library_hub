@@ -1,7 +1,7 @@
 # Day 4 – CQRS with MediatR (study notes)
 
 > These are **reference answers for studying**. Rewrite them in your own words before submitting.
-> **Note:** Login was skipped because the project has no authentication. `UnauthorizedException` and its 401 mapping exist but nothing throws it yet.
+> **Note:** Login is implemented (`Features/Auth/Login`) together with Register; a wrong password and an unknown email both give the same 401.
 
 ## What we built and why
 | Piece | Why |
@@ -13,6 +13,7 @@
 | Validators vs domain rules | Validators check the *request* (format, ranges, ISBN unique). Business rules stay in entities (`Book.Lend`) |
 | `GlobalExceptionHandler` + ProblemDetails | One place to map exceptions to 400/401/404/409/500 with a `traceId`; no try/catch in controllers |
 | Health checks `/health/live`, `/health/ready` | Orchestrators ask "is it alive?" and "can it take traffic?" |
+| `LoginCommand` + `LoginCommandValidator` | Not transactional (changes no data); throws `UnauthorizedException` -> 401 |
 | Stretch: `BookCatalogClient` + resilience | Typed HttpClient with retry/timeout; a fake upstream returning 503 on every 2nd call proves the retry |
 | MediatR pinned to 12.5.0 | Last Apache-2.0 version; v13+ needs a commercial licence |
 

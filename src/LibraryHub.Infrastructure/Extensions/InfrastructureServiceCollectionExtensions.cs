@@ -1,3 +1,5 @@
+using LibraryHub.Application.Abstractions;
+using LibraryHub.Infrastructure.Authentication;
 using LibraryHub.Application.Abstractions.Persistence;
 using LibraryHub.Domain.Entities;
 using LibraryHub.Infrastructure.Persistence;
@@ -25,6 +27,11 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<LibraryDbContext>());
 
         // DAY 3 - repository interfaces live in Application (the inner layer) and are implemented here, so Application does not depend on EF Core (dependency inversion).
+        // DAY 3 (R7) - JWT settings validated at startup; hasher and token generator implement the Application interfaces.
+        services.AddOptions<JwtOptions>().BindConfiguration(JwtOptions.SectionName).ValidateDataAnnotations().ValidateOnStart();
+        services.AddScoped<IPasswordHasher, LibraryHub.Infrastructure.Authentication.PasswordHasher>();
+        services.AddSingleton<ITokenGenerator, JwtTokenGenerator>();
+
         services.AddScoped<IBookRepository, BookRepository>();
         services.AddScoped<IMemberRepository, MemberRepository>();
         services.AddScoped<ILoanRepository, LoanRepository>();
